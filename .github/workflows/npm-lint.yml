@@ -1,0 +1,80 @@
+name: NPM Lint
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: 'Node.js version to use'
+        required: false
+        type: string
+        default: '20'
+      working-directory:
+        description: 'Working directory for npm commands'
+        required: false
+        type: string
+        default: '.'
+      eslint:
+        description: 'Run ESLint'
+        required: false
+        type: boolean
+        default: true
+      stylelint:
+        description: 'Run Stylelint'
+        required: false
+        type: boolean
+        default: false
+      prettier:
+        description: 'Run Prettier check'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - linter: eslint
+            command: npx eslint .
+          - linter: stylelint
+            command: npx stylelint "**/*.css"
+          - linter: prettier
+            command: npx prettier --check .
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check if enabled
+        id: check
+        run: |
+          if [[ "${{ matrix.linter }}" == "eslint" && "${{ inputs.eslint }}" == "true" ]]; then
+            echo "enabled=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ matrix.linter }}" == "stylelint" && "${{ inputs.stylelint }}" == "true" ]]; then
+            echo "enabled=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ matrix.linter }}" == "prettier" && "${{ inputs.prettier }}" == "true" ]]; then
+            echo "enabled=true" >> $GITHUB_OUTPUT
+          else
+            echo "enabled=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: 'npm'
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: Install dependencies
+        if: steps.check.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: ${{ matrix.linter }}
+        if: steps.check.outputs.enabled == 'true'
+        run: ${{ matrix.command }}

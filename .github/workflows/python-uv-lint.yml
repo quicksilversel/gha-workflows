@@ -1,0 +1,95 @@
+name: Python UV Lint
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: 'Python version to use'
+        required: false
+        type: string
+        default: '3.12'
+      working-directory:
+        description: 'Working directory for commands'
+        required: false
+        type: string
+        default: '.'
+      black:
+        description: 'Run Black formatter check'
+        required: false
+        type: boolean
+        default: true
+      flake8:
+        description: 'Run Flake8 linter'
+        required: false
+        type: boolean
+        default: true
+      mypy:
+        description: 'Run Mypy type checker'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - linter: black
+            command: uv run black --check .
+          - linter: flake8
+            command: uv run flake8 .
+          - linter: mypy
+            command: uv run mypy .
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check if enabled
+        id: check
+        run: |
+          if [[ "${{ matrix.linter }}" == "black" && "${{ inputs.black }}" == "true" ]]; then
+            echo "enabled=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ matrix.linter }}" == "flake8" && "${{ inputs.flake8 }}" == "true" ]]; then
+            echo "enabled=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ matrix.linter }}" == "mypy" && "${{ inputs.mypy }}" == "true" ]]; then
+            echo "enabled=true" >> $GITHUB_OUTPUT
+          else
+            echo "enabled=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install uv
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Cache uv dependencies
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cache/uv
+            .venv
+          key: ${{ runner.os }}-uv-${{ hashFiles('**/uv.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-
+
+      - name: Install dependencies
+        if: steps.check.outputs.enabled == 'true'
+        run: uv sync
+
+      - name: ${{ matrix.linter }}
+        if: steps.check.outputs.enabled == 'true'
+        run: ${{ matrix.command }}
